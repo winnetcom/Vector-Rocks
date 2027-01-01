@@ -22,6 +22,13 @@ export const SHIP_RADIUS = 12 * SHIP_SCALE;
 export const SHIP_INVULN_TIME = 2.0;
 export const SHIP_RESPAWN_CLEAR = 90;
 
+/** Survives this many contact bounces; the next hit kills. */
+export const BOUNCE_MAX = 5;
+/** Brief post-bounce invulnerability so one contact counts once. */
+export const BOUNCE_INVULN = 0.3;
+/** Outward knock impulse applied on bounce (world units / sec). */
+export const BOUNCE_PUSH = 260;
+
 export const BULLET_SPEED = 480;
 export const BULLET_LIFE = 1.15;
 export const BULLET_MAX = 4;

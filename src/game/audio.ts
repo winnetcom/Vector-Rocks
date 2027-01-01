@@ -96,6 +96,12 @@ export class GameAudio {
     this.tone(880, 0.08, 'square', 0.22, 220);
   }
 
+  /** Short metallic thump for ship-object bounces. */
+  bounce(): void {
+    this.tone(320, 0.07, 'square', 0.28, 90);
+    this.noiseBurst(0.06, 0.22, 900);
+  }
+
   explosion(size: 'small' | 'medium' | 'large'): void {
     const map = { small: 0.18, medium: 0.32, large: 0.5 } as const;
     const freqs = { small: 1800, medium: 900, large: 400 } as const;
