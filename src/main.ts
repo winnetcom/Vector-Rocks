@@ -1,4 +1,5 @@
 import { Game } from './game/Game';
+import { startVersionCheck } from './versionCheck';
 
 const canvas = document.getElementById('game');
 if (!(canvas instanceof HTMLCanvasElement)) {
@@ -7,6 +8,9 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 
 const game = new Game(canvas);
 game.start();
+
+// Home-screen / Pages only — skipped on file:// (iOS WKWebView).
+startVersionCheck();
 
 const params = new URLSearchParams(location.search);
 const shotParam = params.get('shot') || '';

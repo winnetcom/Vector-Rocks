@@ -13,6 +13,10 @@ npm run preview      # serve dist/
 
 `vite` uses `base: './'` so `dist/` works from a GitHub Pages subpath such as `/Vector-Rocks/`.
 
+Production builds emit content-hashed JS (`assets/index-<hash>.js`) plus a small `version.json`. On https (GitHub Pages / Add to Home Screen), the app fetches `version.json` with a cache-busting query on launch and resume; if it differs from the running build, it reloads once with a cache-busted document URL so a stale cached `index.html` cannot stick. The check is skipped on `file://` (iOS WKWebView). Offline fetch failures are ignored.
+
+When publishing `WebBundle/` (or `dist/`) to `gh-pages`, replace the published tree (or at least overwrite `index.html`, `version.json`, and `assets/`). Old hashed files may linger harmlessly if you only copy over; clearing `assets/` on each publish keeps the branch tidy but is not required for correctness. Do not rely on an unhashed `assets/index.js` anymore.
+
 Add to Home Screen on iPhone for a full-screen standalone web app (manifest + apple-touch-icon included).
 
 ## iOS (Simulator)
