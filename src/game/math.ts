@@ -29,13 +29,21 @@ export function dist(a: Vec, b: Vec): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Shortest wrapped delta from b → a on a toroidal field. */
+export function wrappedDelta(a: Vec, b: Vec, w: number, h: number): Vec {
+  let dx = a.x - b.x;
+  let dy = a.y - b.y;
+  if (dx > w / 2) dx -= w;
+  if (dx < -w / 2) dx += w;
+  if (dy > h / 2) dy -= h;
+  if (dy < -h / 2) dy += h;
+  return { x: dx, y: dy };
+}
+
 /** Shortest wrapped distance on a toroidal field. */
 export function wrappedDist(a: Vec, b: Vec, w: number, h: number): number {
-  let dx = Math.abs(a.x - b.x);
-  let dy = Math.abs(a.y - b.y);
-  if (dx > w / 2) dx = w - dx;
-  if (dy > h / 2) dy = h - dy;
-  return Math.hypot(dx, dy);
+  const d = wrappedDelta(a, b, w, h);
+  return Math.hypot(d.x, d.y);
 }
 
 export function angleDiff(from: number, to: number): number {

@@ -2,25 +2,44 @@ import SwiftUI
 import WebKit
 
 enum VectorRocksLaunch {
-    private static var cached: Bool?
+    private static var resolved = false
+    private static var cached: String?
 
-    static var wantsGameplayScreenshot: Bool {
-        if let cached { return cached }
-        var flag = ProcessInfo.processInfo.arguments.contains("-screenshotGameplay")
-            || ProcessInfo.processInfo.environment["VECTOR_ROCKS_SCREENSHOT"] == "gameplay"
-            || UserDefaults.standard.bool(forKey: "screenshotGameplay")
-        let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("screenshot-gameplay")
-        if let marker, FileManager.default.fileExists(atPath: marker.path) {
-            flag = true
-            try? FileManager.default.removeItem(at: marker)
+    /// "gameplay" | "bounce" | nil
+    static var screenshotMode: String? {
+        if resolved { return cached }
+        resolved = true
+        var mode: String?
+        let args = ProcessInfo.processInfo.arguments
+        let env = ProcessInfo.processInfo.environment["VECTOR_ROCKS_SCREENSHOT"]
+        if args.contains("-screenshotBounce") || env == "bounce" {
+            mode = "bounce"
+        } else if args.contains("-screenshotGameplay") || env == "gameplay" {
+            mode = "gameplay"
+        } else if UserDefaults.standard.bool(forKey: "screenshotBounce") {
+            mode = "bounce"
+        } else if UserDefaults.standard.bool(forKey: "screenshotGameplay") {
+            mode = "gameplay"
         }
-        if flag {
+
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        let bounceMarker = docs?.appendingPathComponent("screenshot-bounce")
+        let gameplayMarker = docs?.appendingPathComponent("screenshot-gameplay")
+        if let bounceMarker, FileManager.default.fileExists(atPath: bounceMarker.path) {
+            mode = "bounce"
+            try? FileManager.default.removeItem(at: bounceMarker)
+        } else if let gameplayMarker, FileManager.default.fileExists(atPath: gameplayMarker.path) {
+            mode = "gameplay"
+            try? FileManager.default.removeItem(at: gameplayMarker)
+        }
+
+        if mode != nil {
             UserDefaults.standard.set(false, forKey: "screenshotGameplay")
+            UserDefaults.standard.set(false, forKey: "screenshotBounce")
         }
-        fputs("VECTOR_ROCKS screenshot flag=\(flag)\n", stderr)
-        cached = flag
-        return flag
+        fputs("VECTOR_ROCKS screenshot mode=\(mode ?? "nil")\n", stderr)
+        cached = mode
+        return mode
     }
 }
 
@@ -39,9 +58,9 @@ struct GameWebView: UIViewRepresentable {
         prefs.allowsContentJavaScript = true
         config.defaultWebpagePreferences = prefs
 
-        if VectorRocksLaunch.wantsGameplayScreenshot {
+        if let mode = VectorRocksLaunch.screenshotMode {
             let boot = WKUserScript(
-                source: "try{localStorage.setItem('vector-rocks-shot','gameplay');}catch(e){}",
+                source: "try{localStorage.setItem('vector-rocks-shot','\(mode)');}catch(e){}",
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: true
             )
@@ -82,7 +101,8 @@ struct GameWebView: UIViewRepresentable {
         private var shotWorkItem: DispatchWorkItem?
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard VectorRocksLaunch.wantsGameplayScreenshot else { return }
+            guard let mode = VectorRocksLaunch.screenshotMode else { return }
+            let method = mode == "bounce" ? "prepareScreenshotBounce" : "prepareScreenshotGameplay"
             shotWorkItem?.cancel()
             var attempts = 0
             func tryInject() {
@@ -91,8 +111,8 @@ struct GameWebView: UIViewRepresentable {
                     """
                     (function(){
                       try {
-                        if (window.__vectorRocks && typeof window.__vectorRocks.prepareScreenshotGameplay === 'function') {
-                          window.__vectorRocks.prepareScreenshotGameplay();
+                        if (window.__vectorRocks && typeof window.__vectorRocks.\(method) === 'function') {
+                          window.__vectorRocks.\(method)();
                           return 'ok';
                         }
                         return 'missing';

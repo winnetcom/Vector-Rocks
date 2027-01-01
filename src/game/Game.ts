@@ -2,6 +2,9 @@ import { GameAudio } from './audio';
 import {
   ASTEROID_POINTS,
   BONUS_LIFE_SCORE,
+  BOUNCE_INVULN,
+  BOUNCE_MAX,
+  BOUNCE_PUSH,
   FIRE_INTERVAL,
   FIXED_DT,
   HS_KEY,
@@ -14,6 +17,7 @@ import {
   SAUCER_SPAWN_MAX,
   SAUCER_SPAWN_MIN,
   SHIP_INVULN_TIME,
+  SHIP_MAX_SPEED,
   SHIP_RESPAWN_CLEAR,
   SHIP_ROT_SPEED,
   SHIP_SCALE,
@@ -55,7 +59,16 @@ import {
   updateShip,
 } from './entities';
 import { Input } from './input';
-import { angleDiff, chance, randRange, wrappedDist } from './math';
+import {
+  angleDiff,
+  chance,
+  len,
+  normalize,
+  randRange,
+  wrapPos,
+  wrappedDelta,
+  wrappedDist,
+} from './math';
 import { drawVectorText, formatScore } from './vectorFont';
 
 type Mode = 'attract' | 'playing' | 'paused' | 'gameover';
@@ -76,6 +89,7 @@ export class Game {
   private score = 0;
   private highScore = 0;
   private lives = START_LIVES;
+  private bouncesLeft = BOUNCE_MAX;
   private wave = 0;
   private nextBonusAt = BONUS_LIFE_SCORE;
   private fireCooldown = 0;
@@ -201,6 +215,7 @@ export class Game {
     this.mode = 'playing';
     this.score = 0;
     this.lives = START_LIVES;
+    this.bouncesLeft = BOUNCE_MAX;
     this.wave = 0;
     this.nextBonusAt = BONUS_LIFE_SCORE;
     this.bullets = [];
@@ -217,23 +232,34 @@ export class Game {
     this.hyperCooldown = 0;
   }
 
-  /** Automation helper: start a mid-wave scene with visible touch chrome. */
+  /** Automation helper: start a mid-wave scene with visible flame shots. */
   prepareScreenshotGameplay(): void {
     this.audio.unlock();
     this.beginGame();
     this.startWave();
     this.score = 240;
-    this.ship.x = WORLD_W * 0.45;
-    this.ship.y = WORLD_H * 0.55;
-    this.ship.angle = -Math.PI / 2.4;
+    this.ship.x = WORLD_W * 0.42;
+    this.ship.y = WORLD_H * 0.58;
+    this.ship.angle = -Math.PI / 2.55;
     this.ship.vx = 40;
     this.ship.vy = -20;
     this.ship.invuln = 0;
-    this.bullets = [
-      fireBullet(this.ship),
-      fireBullet({ ...this.ship, angle: this.ship.angle + 0.2 }),
-      fireBullet({ ...this.ship, angle: this.ship.angle - 0.15 }),
-    ];
+    this.bouncesLeft = BOUNCE_MAX;
+    const tip = this.ship.radius * 1.15;
+    const mkFlame = (angOff: number, dist: number): Bullet => {
+      const ang = this.ship.angle + angOff;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      return {
+        x: this.ship.x + c * (tip + dist),
+        y: this.ship.y + s * (tip + dist),
+        vx: this.ship.vx + c * 480,
+        vy: this.ship.vy + s * 480,
+        life: 1.0,
+        fromSaucer: false,
+      };
+    };
+    this.bullets = [mkFlame(0, 28), mkFlame(0.18, 62), mkFlame(-0.14, 96), mkFlame(0.05, 130)];
     this.input.stick = {
       id: 99,
       originX: 78,
@@ -243,6 +269,21 @@ export class Game {
       active: true,
     };
     this.input.layoutControls();
+  }
+
+  /** Automation helper: pose after a bounce so the HUD bounce counter is readable. */
+  prepareScreenshotBounce(): void {
+    this.prepareScreenshotGameplay();
+    this.bouncesLeft = BOUNCE_MAX - 1;
+    this.ship.invuln = 0.15;
+    this.ship.vx = -180;
+    this.ship.vy = 120;
+    // Keep one nearby rock for context without overlapping the ship.
+    if (this.rocks.length > 0) {
+      const r = this.rocks[0];
+      r.x = this.ship.x + 70;
+      r.y = this.ship.y - 40;
+    }
   }
 
   private startWave(): void {
@@ -290,8 +331,63 @@ export class Game {
     if (clear && saucerOk) {
       resetShip(this.ship);
       this.ship.invuln = SHIP_INVULN_TIME;
+      this.bouncesLeft = BOUNCE_MAX;
       this.waitingRespawn = false;
     }
+  }
+
+  /**
+   * Bounce the ship off an object. Returns true if the ship still has bounces left
+   * (contact absorbed). Returns false when bounces are exhausted — caller should kill.
+   */
+  private bounceShipOff(ox: number, oy: number, oradius: number): boolean {
+    if (this.bouncesLeft <= 0) return false;
+
+    const delta = wrappedDelta(this.ship, { x: ox, y: oy }, WORLD_W, WORLD_H);
+    let n = normalize(delta);
+    if (n.x === 0 && n.y === 0) {
+      // Degenerate overlap — push along ship velocity or a default axis.
+      const sp = len({ x: this.ship.vx, y: this.ship.vy });
+      n =
+        sp > 1e-3
+          ? normalize({ x: this.ship.vx, y: this.ship.vy })
+          : { x: 1, y: 0 };
+    }
+
+    const shipR = this.ship.radius * 0.7;
+    const minDist = shipR + oradius + 2;
+    const distNow = Math.hypot(delta.x, delta.y);
+    const pushOut = Math.max(0, minDist - distNow) + 4;
+    this.ship.x += n.x * pushOut;
+    this.ship.y += n.y * pushOut;
+    wrapPos(this.ship, WORLD_W, WORLD_H);
+
+    // Reflect inward velocity, then add a satisfying outward knock.
+    const vDotN = this.ship.vx * n.x + this.ship.vy * n.y;
+    if (vDotN < 0) {
+      this.ship.vx -= 2 * vDotN * n.x;
+      this.ship.vy -= 2 * vDotN * n.y;
+    }
+    this.ship.vx += n.x * BOUNCE_PUSH;
+    this.ship.vy += n.y * BOUNCE_PUSH;
+    const sp = len({ x: this.ship.vx, y: this.ship.vy });
+    if (sp > SHIP_MAX_SPEED) {
+      const capped = normalize({ x: this.ship.vx, y: this.ship.vy });
+      this.ship.vx = capped.x * SHIP_MAX_SPEED;
+      this.ship.vy = capped.y * SHIP_MAX_SPEED;
+    }
+
+    this.bouncesLeft -= 1;
+    this.ship.invuln = Math.max(this.ship.invuln, BOUNCE_INVULN);
+    this.audio.bounce();
+    return true;
+  }
+
+  /** Handle a lethal-or-bounce ship contact. Returns true if the ship died. */
+  private hitShip(ox: number, oy: number, oradius: number): boolean {
+    if (this.bounceShipOff(ox, oy, oradius)) return false;
+    this.killShip();
+    return true;
   }
 
   private destroyRock(index: number, byPlayer: boolean): void {
@@ -499,17 +595,18 @@ export class Game {
       }
     }
 
-    // Ship collisions
+    // Ship collisions — bounce up to BOUNCE_MAX times, then die as usual.
     if (this.ship.alive && this.ship.invuln <= 0) {
       for (let ri = this.rocks.length - 1; ri >= 0; ri--) {
         const r = this.rocks[ri];
         if (circlesHit(this.ship.x, this.ship.y, this.ship.radius * 0.7, r.x, r.y, r.radius)) {
-          this.killShip();
-          this.destroyRock(ri, false);
+          const died = this.hitShip(r.x, r.y, r.radius);
+          // Rocks only break on a lethal hit; bounces leave them intact.
+          if (died) this.destroyRock(ri, false);
           break;
         }
       }
-      if (this.ship.alive && this.saucer) {
+      if (this.ship.alive && this.ship.invuln <= 0 && this.saucer) {
         if (
           circlesHit(
             this.ship.x,
@@ -520,17 +617,17 @@ export class Game {
             this.saucer.radius,
           )
         ) {
-          this.killShip();
-          this.destroySaucer(false);
+          const died = this.hitShip(this.saucer.x, this.saucer.y, this.saucer.radius);
+          if (died) this.destroySaucer(false);
         }
       }
-      if (this.ship.alive) {
+      if (this.ship.alive && this.ship.invuln <= 0) {
         for (let bi = this.bullets.length - 1; bi >= 0; bi--) {
           const b = this.bullets[bi];
           if (!b.fromSaucer) continue;
           if (circlesHit(this.ship.x, this.ship.y, this.ship.radius * 0.7, b.x, b.y, 2)) {
             this.bullets.splice(bi, 1);
-            this.killShip();
+            this.hitShip(b.x, b.y, 2);
             break;
           }
         }
@@ -578,6 +675,20 @@ export class Game {
 
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'gameover') {
       this.drawLives(hudLeft, hudY + scoreSize + 16);
+    }
+
+    if (this.mode === 'playing' || this.mode === 'paused') {
+      // Bounce remaining — top-right, clear of score / lives / pause mark.
+      ctx.beginPath();
+      drawVectorText(
+        ctx,
+        'BOUNCE ' + String(this.bouncesLeft),
+        WORLD_W - 56 - safe.right,
+        hudY + scoreSize + 18,
+        11,
+        'right',
+      );
+      ctx.stroke();
     }
 
     if (this.mode === 'attract') {
@@ -695,12 +806,82 @@ export class Game {
 
   private drawBullet(b: Bullet): void {
     const ctx = this.ctx;
+    if (b.fromSaucer) {
+      ctx.beginPath();
+      ctx.moveTo(b.x - 1.2, b.y);
+      ctx.lineTo(b.x + 1.2, b.y);
+      ctx.moveTo(b.x, b.y - 1.2);
+      ctx.lineTo(b.x, b.y + 1.2);
+      ctx.stroke();
+      return;
+    }
+
+    // Cheap flame shot: short flickering tongue along travel direction.
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    const fx = b.vx / sp;
+    const fy = b.vy / sp;
+    const px = -fy;
+    const py = fx;
+    const flick = 0.55 + 0.45 * Math.sin(this.flameFlicker * 42 + b.x * 0.17 + b.y * 0.13);
+    const tipLen = 3.2 + flick * 2.4;
+    const coreLen = 2.0 + flick * 1.2;
+    const tailLen = 7 + flick * 4;
+    const tipW = 1.1 + flick * 0.6;
+    const midW = 1.8 + flick * 0.8;
+
+    const tipX = b.x + fx * tipLen;
+    const tipY = b.y + fy * tipLen;
+    const midX = b.x + fx * coreLen;
+    const midY = b.y + fy * coreLen;
+    const tailX = b.x - fx * tailLen;
+    const tailY = b.y - fy * tailLen;
+    const wobble = Math.sin(this.flameFlicker * 55 + b.life * 20) * 0.7;
+
+    ctx.save();
+    ctx.shadowBlur = 3;
+    ctx.lineWidth = 1.1;
+
+    // Red outer tips / edges
+    ctx.strokeStyle = '#ff3b1a';
+    ctx.shadowColor = 'rgba(255,60,20,0.55)';
     ctx.beginPath();
-    ctx.moveTo(b.x - 1.2, b.y);
-    ctx.lineTo(b.x + 1.2, b.y);
-    ctx.moveTo(b.x, b.y - 1.2);
-    ctx.lineTo(b.x, b.y + 1.2);
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(midX + px * tipW, midY + py * tipW);
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(midX - px * tipW, midY - py * tipW);
+    ctx.moveTo(midX + px * midW, midY + py * midW);
+    ctx.lineTo(tailX + px * (0.4 + wobble * 0.15), tailY + py * (0.4 + wobble * 0.15));
+    ctx.moveTo(midX - px * midW, midY - py * midW);
+    ctx.lineTo(tailX - px * (0.4 - wobble * 0.15), tailY - py * (0.4 - wobble * 0.15));
     ctx.stroke();
+
+    // Orange mid tongue
+    ctx.strokeStyle = '#ff9a1f';
+    ctx.shadowColor = 'rgba(255,150,30,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(tipX - fx * 0.8, tipY - fy * 0.8);
+    ctx.lineTo(midX + px * (midW * 0.55), midY + py * (midW * 0.55));
+    ctx.lineTo(tailX + fx * 1.5, tailY + fy * 1.5);
+    ctx.lineTo(midX - px * (midW * 0.55), midY - py * (midW * 0.55));
+    ctx.closePath();
+    ctx.stroke();
+
+    // Yellow hot core
+    ctx.strokeStyle = '#ffe566';
+    ctx.shadowColor = 'rgba(255,230,100,0.45)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(b.x + fx * 1.2, b.y + fy * 1.2);
+    ctx.lineTo(b.x - fx * (tailLen * 0.55), b.y - fy * (tailLen * 0.55));
+    ctx.stroke();
+
+    ctx.restore();
+    // Restore classic vector stroke for subsequent white entities.
+    ctx.strokeStyle = '#fff';
+    ctx.fillStyle = '#fff';
+    ctx.lineWidth = 1.25;
+    ctx.shadowColor = 'rgba(255,255,255,0.55)';
+    ctx.shadowBlur = 4;
   }
 
   private drawSaucer(s: Saucer): void {
