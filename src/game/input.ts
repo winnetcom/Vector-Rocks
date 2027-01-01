@@ -177,6 +177,10 @@ export class Input {
     this.safe = { left, right, top, bottom };
   }
 
+  getSafeInsets(): { left: number; right: number; top: number; bottom: number } {
+    return { ...this.safe };
+  }
+
   layoutControls(): void {
     const margin = 28;
     this.fireCx = WORLD_W - margin - FIRE_BTN_R - this.safe.right;

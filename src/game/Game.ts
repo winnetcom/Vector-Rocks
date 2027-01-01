@@ -16,6 +16,7 @@ import {
   SHIP_INVULN_TIME,
   SHIP_RESPAWN_CLEAR,
   SHIP_ROT_SPEED,
+  SHIP_SCALE,
   START_LIVES,
   WAVE_DELAY,
   WAVE_INCREMENT,
@@ -565,14 +566,18 @@ export class Game {
       this.drawShip(this.ship);
     }
 
-    // HUD
+    // HUD — below notch / Dynamic Island
+    const safe = this.input.getSafeInsets();
+    const hudY = safe.top + 14;
+    const scoreSize = 18;
+    const hudLeft = 24 + safe.left;
     ctx.beginPath();
-    drawVectorText(ctx, formatScore(this.score, 2), 24, 18, 18, 'left');
-    drawVectorText(ctx, formatScore(this.highScore, 2), WORLD_W / 2, 18, 14, 'center');
+    drawVectorText(ctx, formatScore(this.score, 2), hudLeft, hudY, scoreSize, 'left');
+    drawVectorText(ctx, formatScore(this.highScore, 2), WORLD_W / 2, hudY, 14, 'center');
     ctx.stroke();
 
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'gameover') {
-      this.drawLives();
+      this.drawLives(hudLeft, hudY + scoreSize + 16);
     }
 
     if (this.mode === 'attract') {
@@ -607,9 +612,16 @@ export class Game {
 
     // Mute / pause hints
     ctx.beginPath();
-    drawVectorText(ctx, this.audio.isMuted() ? 'MUTE' : 'M', 24, WORLD_H - 28, 10, 'left');
+    drawVectorText(
+      ctx,
+      this.audio.isMuted() ? 'MUTE' : 'M',
+      24 + safe.left,
+      WORLD_H - 28 - safe.bottom,
+      10,
+      'left',
+    );
     if (this.mode === 'playing' || this.mode === 'paused') {
-      drawVectorText(ctx, 'II', WORLD_W - 36, 20, 12, 'center');
+      drawVectorText(ctx, 'II', WORLD_W - 36 - safe.right, hudY, 12, 'center');
     }
     ctx.stroke();
 
@@ -621,9 +633,10 @@ export class Game {
 
   private drawShip(ship: Ship): void {
     const ctx = this.ctx;
-    const nose = 14;
-    const wing = 11;
-    const rear = 8;
+    const nose = 14 * SHIP_SCALE;
+    const wing = 11 * SHIP_SCALE;
+    const rear = 8 * SHIP_SCALE;
+    const wingRoot = 6 * SHIP_SCALE;
     const c = Math.cos(ship.angle);
     const s = Math.sin(ship.angle);
     const leftA = ship.angle + Math.PI * 0.8;
@@ -646,11 +659,17 @@ export class Game {
     ctx.stroke();
 
     if (ship.thrusting && Math.floor(this.flameFlicker * 20) % 2 === 0) {
-      const flame = 10 + Math.random() * 6;
+      const flame = (10 + Math.random() * 6) * SHIP_SCALE;
       ctx.beginPath();
-      ctx.moveTo(ship.x + Math.cos(leftA + 0.15) * 6, ship.y + Math.sin(leftA + 0.15) * 6);
+      ctx.moveTo(
+        ship.x + Math.cos(leftA + 0.15) * wingRoot,
+        ship.y + Math.sin(leftA + 0.15) * wingRoot,
+      );
       ctx.lineTo(ship.x - c * (rear + flame), ship.y - s * (rear + flame));
-      ctx.lineTo(ship.x + Math.cos(rightA - 0.15) * 6, ship.y + Math.sin(rightA - 0.15) * 6);
+      ctx.lineTo(
+        ship.x + Math.cos(rightA - 0.15) * wingRoot,
+        ship.y + Math.sin(rightA - 0.15) * wingRoot,
+      );
       ctx.stroke();
     }
   }
@@ -659,6 +678,9 @@ export class Game {
     const ctx = this.ctx;
     const c = Math.cos(r.angle);
     const s = Math.sin(r.angle);
+    ctx.save();
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 3;
     ctx.beginPath();
     r.verts.forEach((v, i) => {
       const x = r.x + v.x * c - v.y * s;
@@ -668,6 +690,7 @@ export class Game {
     });
     ctx.closePath();
     ctx.stroke();
+    ctx.restore();
   }
 
   private drawBullet(b: Bullet): void {
@@ -710,20 +733,24 @@ export class Game {
     ctx.stroke();
   }
 
-  private drawLives(): void {
+  private drawLives(originX: number, originY: number): void {
     const ctx = this.ctx;
     const n = Math.min(this.lives, 8);
+    const spacing = 18 * SHIP_SCALE;
+    const nose = 8 * SHIP_SCALE;
+    const wing = 6 * SHIP_SCALE;
+    const rear = 4 * SHIP_SCALE;
     for (let i = 0; i < n; i++) {
-      const x = 28 + i * 18;
-      const y = 52;
+      const x = originX + 4 + i * spacing;
+      const y = originY + nose;
       const ang = -Math.PI / 2;
       const c = Math.cos(ang);
       const s = Math.sin(ang);
       ctx.beginPath();
-      ctx.moveTo(x + c * 8, y + s * 8);
-      ctx.lineTo(x + Math.cos(ang + 2.5) * 6, y + Math.sin(ang + 2.5) * 6);
-      ctx.lineTo(x - c * 4, y - s * 4);
-      ctx.lineTo(x + Math.cos(ang - 2.5) * 6, y + Math.sin(ang - 2.5) * 6);
+      ctx.moveTo(x + c * nose, y + s * nose);
+      ctx.lineTo(x + Math.cos(ang + 2.5) * wing, y + Math.sin(ang + 2.5) * wing);
+      ctx.lineTo(x - c * rear, y - s * rear);
+      ctx.lineTo(x + Math.cos(ang - 2.5) * wing, y + Math.sin(ang - 2.5) * wing);
       ctx.closePath();
       ctx.stroke();
     }

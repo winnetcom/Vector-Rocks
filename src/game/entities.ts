@@ -76,46 +76,73 @@ export type Debris = {
   line: boolean;
 };
 
+/** Unit rock outlines: ~10–12 verts, radii ~0.55–1.0, with deep concave notches. */
+function rockVert(deg: number, r: number): Vec {
+  const a = (deg * Math.PI) / 180;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+}
+
 const ROCK_SHAPES: Vec[][] = [
+  // Deep bite on the right, second notch lower-left
   [
-    { x: 0.0, y: -1.0 },
-    { x: 0.7, y: -0.75 },
-    { x: 1.0, y: -0.15 },
-    { x: 0.65, y: 0.55 },
-    { x: 0.15, y: 1.0 },
-    { x: -0.55, y: 0.7 },
-    { x: -1.0, y: 0.1 },
-    { x: -0.7, y: -0.55 },
+    rockVert(-95, 1.0),
+    rockVert(-60, 0.82),
+    rockVert(-25, 0.98),
+    rockVert(5, 0.72),
+    rockVert(28, 0.55),
+    rockVert(48, 0.88),
+    rockVert(85, 1.0),
+    rockVert(125, 0.7),
+    rockVert(155, 0.95),
+    rockVert(190, 0.58),
+    rockVert(225, 0.9),
+    rockVert(265, 0.75),
   ],
+  // Flat top, sharp inward notch at bottom
   [
-    { x: 0.2, y: -1.0 },
-    { x: 0.95, y: -0.45 },
-    { x: 0.8, y: 0.35 },
-    { x: 0.25, y: 0.95 },
-    { x: -0.5, y: 0.85 },
-    { x: -1.0, y: 0.2 },
-    { x: -0.85, y: -0.5 },
-    { x: -0.2, y: -0.85 },
+    rockVert(-110, 0.78),
+    rockVert(-70, 1.0),
+    rockVert(-30, 0.68),
+    rockVert(5, 0.95),
+    rockVert(40, 0.8),
+    rockVert(75, 1.0),
+    rockVert(105, 0.62),
+    rockVert(135, 0.92),
+    rockVert(170, 0.55),
+    rockVert(200, 0.85),
+    rockVert(240, 0.7),
+    rockVert(280, 0.98),
   ],
+  // Two opposing bites (east + west)
   [
-    { x: 0.0, y: -0.9 },
-    { x: 0.55, y: -1.0 },
-    { x: 1.0, y: -0.3 },
-    { x: 0.75, y: 0.5 },
-    { x: 0.0, y: 0.85 },
-    { x: -0.7, y: 0.95 },
-    { x: -1.0, y: 0.0 },
-    { x: -0.45, y: -0.7 },
+    rockVert(-80, 0.95),
+    rockVert(-45, 0.7),
+    rockVert(-10, 1.0),
+    rockVert(20, 0.58),
+    rockVert(55, 0.88),
+    rockVert(95, 0.75),
+    rockVert(130, 1.0),
+    rockVert(165, 0.65),
+    rockVert(200, 0.92),
+    rockVert(235, 0.55),
+    rockVert(270, 0.85),
+    rockVert(310, 0.72),
   ],
+  // Jagged crown + deep south notch
   [
-    { x: -0.15, y: -1.0 },
-    { x: 0.5, y: -0.8 },
-    { x: 1.0, y: -0.05 },
-    { x: 0.55, y: 0.7 },
-    { x: -0.1, y: 1.0 },
-    { x: -0.8, y: 0.55 },
-    { x: -0.95, y: -0.25 },
-    { x: -0.55, y: -0.75 },
+    rockVert(-100, 0.88),
+    rockVert(-75, 0.6),
+    rockVert(-50, 1.0),
+    rockVert(-15, 0.78),
+    rockVert(20, 0.95),
+    rockVert(55, 0.68),
+    rockVert(90, 1.0),
+    rockVert(120, 0.72),
+    rockVert(150, 0.9),
+    rockVert(180, 0.55),
+    rockVert(215, 0.82),
+    rockVert(255, 0.98),
+    rockVert(295, 0.65),
   ],
 ];
 
@@ -165,7 +192,7 @@ export function updateShip(ship: Ship, dt: number, thrust: boolean): void {
 }
 
 export function fireBullet(ship: Ship): Bullet {
-  const tip = 14;
+  const tip = SHIP_RADIUS * 1.15;
   return {
     x: ship.x + Math.cos(ship.angle) * tip,
     y: ship.y + Math.sin(ship.angle) * tip,
@@ -187,10 +214,8 @@ export function updateBullet(b: Bullet, dt: number): boolean {
 
 function buildVerts(shape: number, radius: number): Vec[] {
   const base = ROCK_SHAPES[shape % ROCK_SHAPES.length];
-  return base.map((v) => {
-    const jitter = 0.85 + Math.random() * 0.3;
-    return { x: v.x * radius * jitter, y: v.y * radius * jitter };
-  });
+  // Keep variant silhouette fixed so notches stay crisp across sizes.
+  return base.map((v) => ({ x: v.x * radius, y: v.y * radius }));
 }
 
 export function createAsteroid(x: number, y: number, size: RockSize, inherit?: Vec): Asteroid {

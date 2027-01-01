@@ -16,7 +16,9 @@ export const SHIP_ROT_SPEED = (210 * Math.PI) / 180; // rad/s
 export const SHIP_THRUST = 220;
 export const SHIP_FRICTION = 0.992;
 export const SHIP_MAX_SPEED = 320;
-export const SHIP_RADIUS = 12;
+/** Visual + collision scale vs original arcade proportions (phone readability). */
+export const SHIP_SCALE = 1.6;
+export const SHIP_RADIUS = 12 * SHIP_SCALE;
 export const SHIP_INVULN_TIME = 2.0;
 export const SHIP_RESPAWN_CLEAR = 90;
 
